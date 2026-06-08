@@ -1,0 +1,15 @@
+# Secrets and local Codex/CC Switch state
+auth.json
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.bak
+sessions/
+logs/
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/
+
