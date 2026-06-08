@@ -16,6 +16,36 @@ powershell -ExecutionPolicy Bypass -File .\scripts\repair-codex-history.ps1
 
 Fully quit Codex Desktop after the repair. If the app is still running, it may rewrite `state_5.sqlite` from in-memory metadata.
 
+## Sidebar Titles Show `<environment_context>` Or `AGENTS.md instructions`
+
+Symptom: after repairing history, the left sidebar shows structured context blocks instead of human-readable chat titles, for example:
+
+```text
+<environment_context>
+  <cwd>...</cwd>
+```
+
+or:
+
+```text
+# AGENTS.md instructions for ...
+<INSTRUCTIONS>
+```
+
+Root cause: newer Codex rollout files can store environment metadata and project instructions as early `user` messages. A naive history repair that uses the first `user` message as the title will copy those structured blocks into `session_index.jsonl`.
+
+Fix: run the current `repair-codex-history.ps1`. It prefers `state_5.sqlite.threads.title` when available, and only falls back to rollout messages after filtering structured context blocks.
+
+Quick verification:
+
+```powershell
+$bad = Get-Content "$env:USERPROFILE\.codex\session_index.jsonl" |
+  Where-Object { $_ -match '<environment_context>|<INSTRUCTIONS>|# AGENTS\.md instructions' }
+$bad.Count
+```
+
+The expected result is `0`. Restart Codex Desktop after the index is rewritten.
+
 ## Model List Shows A Removed Model
 
 First verify the upstream:

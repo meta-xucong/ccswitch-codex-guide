@@ -29,6 +29,48 @@ def backup(path: Path):
         return dst
     return None
 
+def is_structured_context(text: str):
+    stripped = text.strip()
+    structured_prefixes = (
+        "<environment_context>",
+        "<permissions instructions>",
+        "<app-context>",
+        "<model_switch>",
+        "# AGENTS.md instructions",
+    )
+    return any(stripped.startswith(prefix) for prefix in structured_prefixes)
+
+def clean_title(text: str):
+    title = " ".join((text or "").split())
+    if len(title) > 120:
+        title = title[:117].rstrip() + "..."
+    return title
+
+def load_thread_titles():
+    if not db_path.exists():
+        return {}
+    con = sqlite3.connect(db_path)
+    cur = con.cursor()
+    try:
+        cur.execute("""
+            select id, title, first_user_message, preview
+            from threads
+            where archived = 0
+        """)
+        rows = cur.fetchall()
+    except sqlite3.Error:
+        rows = []
+    finally:
+        con.close()
+
+    titles = {}
+    for thread_id, title, first_user_message, preview in rows:
+        for candidate in (title, first_user_message, preview):
+            if candidate and not is_structured_context(candidate):
+                titles[thread_id] = clean_title(candidate)
+                break
+    return titles
+
 def read_first_user_message(path: Path):
     first_user = ""
     updated = None
@@ -54,10 +96,10 @@ def read_first_user_message(path: Path):
                     text = "\n".join([x for x in parts if x])
                 else:
                     text = str(content or "")
-                if text.strip():
+                if text.strip() and not is_structured_context(text):
                     first_user = text.strip()
                     break
-    return first_user or title or path.stem, updated
+    return clean_title(first_user or title or path.stem), updated
 
 def normalize_session_meta(path: Path):
     text = path.read_text(encoding="utf-8")
@@ -86,6 +128,7 @@ def normalize_session_meta(path: Path):
     return changed
 
 session_files = sorted(sessions.rglob("*.jsonl")) if sessions.exists() else []
+thread_titles = load_thread_titles()
 
 backup(index_path)
 with index_path.open("w", encoding="utf-8", newline="\n") as out:
@@ -97,11 +140,12 @@ with index_path.open("w", encoding="utf-8", newline="\n") as out:
         # UUID is the last five dash-separated pieces in rollout filenames.
         thread_id = "-".join(thread_id)
         title, updated = read_first_user_message(path)
+        title = thread_titles.get(thread_id, title)
         if not updated:
             updated = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(path.stat().st_mtime))
         out.write(json.dumps({
             "id": thread_id,
-            "thread_name": title[:120],
+            "thread_name": title,
             "updated_at": updated
         }, ensure_ascii=False) + "\n")
 
